@@ -1,13 +1,12 @@
-import userService from '../service/user-service';
-
 const dbInit = {
 	async init(c) {
+		// 初始配置的 INSERT 需要使用新列名。
+		await this.v2_7DB(c);
 		await this.intDB(c);
 		await this.v2_3DB(c);
 		await this.v2_4DB(c);
 		await this.v2_5DB(c);
 		await this.v2_6DB(c);
-		await this.v2_7DB(c);
 		await this.v2_8DB(c);
 		await this.v3_0DB(c);
 		await this.v3_1DB(c);
@@ -17,7 +16,6 @@ const dbInit = {
 		await this.v3_5DB(c);
 		await this.v3_6DB(c);
 		await this.v3_7DB(c);
-		await userService.initAdmin(c);
 	},
 
 	// 3.7 记录邮件移入回收站的时间，并初始化文件夹、回收站清理和文件夹权限。
@@ -30,7 +28,7 @@ const dbInit = {
 				db.prepare('ALTER TABLE email ADD COLUMN folder_id INTEGER NOT NULL DEFAULT 0')
 			]);
 		} catch (error) {
-			if (!/duplicate column name/i.test(error.message)) console.warn(error.message);
+			this.handleMigrationError(error);
 		}
 
 		try {
@@ -71,13 +69,13 @@ const dbInit = {
 					WHERE type = 1 AND (unread = 0 OR sender_email = '' OR to_email = '')`)
 			]);
 		} catch (error) {
-			console.warn(`3.7 migration skipped: ${error.message}`);
+			this.handleMigrationError(error);
 		}
 
 		try {
 			await db.prepare('ALTER TABLE email ADD COLUMN summary TEXT DEFAULT NULL').run();
 		} catch (error) {
-			if (!/duplicate column name/i.test(error.message)) console.warn(error.message);
+			this.handleMigrationError(error);
 		}
 
 		try {
@@ -92,7 +90,7 @@ const dbInit = {
 				db.prepare('CREATE INDEX IF NOT EXISTS idx_cache_expire_time ON cache(expire_time)')
 			]);
 		} catch (error) {
-			console.warn(`3.7 index and cache migration skipped: ${error.message}`);
+			this.handleMigrationError(error);
 		}
 	},
 
@@ -103,8 +101,8 @@ const dbInit = {
 				UPDATE setting SET auto_refresh = CASE WHEN auto_refresh = 0 THEN 1 ELSE 2 END
 				WHERE auto_refresh NOT IN (1, 2)
 			`).run();
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 
 		try {
@@ -112,8 +110,8 @@ const dbInit = {
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN login_verify INTEGER NOT NULL DEFAULT 1`),
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN login_verify_count INTEGER NOT NULL DEFAULT 1`)
 			]);
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 	},
 
@@ -125,7 +123,7 @@ const dbInit = {
 		try {
 			await c.env.db.prepare("ALTER TABLE email ADD COLUMN sender_email TEXT NOT NULL DEFAULT ''").run();
 		} catch (error) {
-			if (!/duplicate column name/i.test(error.message)) console.warn(error.message);
+			this.handleMigrationError(error);
 		}
 	},
 
@@ -136,8 +134,8 @@ const dbInit = {
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN auto_clean_exclude TEXT NOT NULL DEFAULT '';`),
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_create_time ON email(create_time)`)
 			]);
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 
 		try {
@@ -147,8 +145,8 @@ const dbInit = {
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN webhook_retry INTEGER NOT NULL DEFAULT 0;`),
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN webhook_secret TEXT NOT NULL DEFAULT '';`)
 			]);
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 	},
 
@@ -165,8 +163,8 @@ const dbInit = {
 				await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN github_switch INTEGER NOT NULL DEFAULT 1;`),
 				await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN google_switch INTEGER NOT NULL DEFAULT 1;`)
 			]);
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 
 		try {
@@ -180,7 +178,6 @@ const dbInit = {
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_noone_id ON email(email_id) WHERE status = 7`),
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_type_id ON email(type, email_id)`),
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_account_user_del_sort ON account(user_id, is_del, sort, account_id)`),
-				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_saving_account ON email(account_id) WHERE status = 6`),
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_type_name ON email(type, name)`),
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_type_create_time ON email(type, create_time)`),
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_user_create_time ON user(create_time)`),
@@ -190,16 +187,16 @@ const dbInit = {
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_oauth_oauth_user_id ON oauth(oauth_user_id)`),
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_oauth_user_id ON oauth(user_id)`)
 			]);
-		} catch (e) {
-			console.warn(`跳过索引：${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 	},
 
 	async v3_1DB(c) {
 		try {
 			await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN sync_delete INTEGER NOT NULL DEFAULT 0;`).run();
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 	},
 
@@ -208,15 +205,15 @@ const dbInit = {
 		try {
 			await c.env.db.prepare("ALTER TABLE email ADD COLUMN code TEXT NOT NULL DEFAULT ''").run();
 		} catch (error) {
-			if (!/duplicate column name/i.test(error.message)) console.warn(error.message);
+			this.handleMigrationError(error);
 		}
 		try {
 			await c.env.db.batch([
 				await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN ai_code INTEGER NOT NULL DEFAULT 1;`),
 				await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN ai_code_filter TEXT NOT NULL DEFAULT '';`)
 			]);
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 
 		try {
@@ -225,8 +222,8 @@ const dbInit = {
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN black_content TEXT NOT NULL DEFAULT '';`),
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN black_from TEXT NOT NULL DEFAULT '';`)
 			]);
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 
 	},
@@ -236,26 +233,24 @@ const dbInit = {
 			await c.env.db.batch([
 				c.env.db.prepare(`ALTER TABLE account ADD COLUMN sort INTEGER NOT NULL DEFAULT 0;`)
 			]);
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 	},
 
 	async v2_7DB(c) {
-		try {
-			await c.env.db.batch([
-				c.env.db.prepare(`ALTER TABLE setting RENAME COLUMN auto_refresh_time TO auto_refresh;`)
-			]);
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		const db = c.env.db;
+		const { results } = await db.prepare('PRAGMA table_info(setting)').all();
+		if (results.some(column => column.name === 'auto_refresh_time')) {
+			await db.prepare('ALTER TABLE setting RENAME COLUMN auto_refresh_time TO auto_refresh').run();
 		}
 	},
 
 	async v2_6DB(c) {
 		try {
 			await c.env.db.prepare(`ALTER TABLE account ADD COLUMN all_receive INTEGER NOT NULL DEFAULT 0;`).run();
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 	},
 
@@ -263,8 +258,8 @@ const dbInit = {
 
 		try {
 			await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN email_prefix_filter text NOT NULL DEFAULT '';`).run();
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 
 		try {
@@ -272,8 +267,8 @@ const dbInit = {
 				c.env.db.prepare(`ALTER TABLE email ADD COLUMN unread INTEGER NOT NULL DEFAULT 0;`),
 				c.env.db.prepare(`UPDATE email SET unread = 1;`)
 			]);
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 
 	},
@@ -295,14 +290,14 @@ const dbInit = {
 					user_id INTEGER NOT NULL DEFAULT 0
 				)
 			`).run();
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 
 		try {
 			await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN min_email_prefix INTEGER NOT NULL DEFAULT 1;`).run();
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 
 	},
@@ -315,14 +310,14 @@ const dbInit = {
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN tg_msg_to TEXT NOT NULL DEFAULT 'show';`),
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN tg_msg_from TEXT NOT NULL DEFAULT 'only-name';`)
 			]);
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 
 		try {
 			await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN tg_msg_text TEXT NOT NULL DEFAULT 'show';`).run();
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 
 	},
@@ -604,9 +599,15 @@ const dbInit = {
 					WHERE NOT EXISTS (SELECT 1 FROM role)
 				`)
 			]);
-		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+		} catch (error) {
+			this.handleMigrationError(error);
 		}
 	},
+
+	handleMigrationError(error) {
+		const message = error.cause?.message || error.message;
+		if (/duplicate column name/i.test(message)) return;
+		throw error;
+	}
 };
 export { dbInit };
